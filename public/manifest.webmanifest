@@ -1,0 +1,18 @@
+﻿{
+  "name": "Panitas · Salidas en grupo",
+  "short_name": "Panitas",
+  "description": "Organiza tu salida y comparte la cuenta con tu grupo.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f8faf6",
+  "theme_color": "#2b5a3d",
+  "icons": [
+    {
+      "src": "panitas-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

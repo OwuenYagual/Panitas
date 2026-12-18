@@ -1,0 +1,386 @@
+<div class="app-shell">
+  <header class="topbar">
+    <a class="brand" routerLink="/" aria-label="Panitas">
+      <span class="brand-mark">p</span><span>panitas</span>
+    </a>
+    @if (account() && account()?.displayName) {
+      <span class="top-avatar">{{ initials(account()?.displayName || 'P') }}</span>
+    }
+  </header>
+
+  <main class="main-content">
+    @if (error()) {
+      <div class="notice notice-error" role="alert">{{ error() }}</div>
+    }
+    @if (success()) {
+      <div class="notice notice-success" role="status">{{ success() }}</div>
+    }
+
+    @if (!account()) {
+      <section class="auth-screen" aria-labelledby="auth-heading">
+        <div class="paper auth-paper">
+          <span class="sticker-mark" aria-hidden="true">p</span>
+          <h1 id="auth-heading">{{ isRegistering() ? 'Crear cuenta' : 'Login' }}</h1>
+          <form (ngSubmit)="submitAuth()" class="form-stack">
+            @if (isRegistering()) {
+              <label
+                >Nombre o alias
+                <input
+                  name="displayName"
+                  [ngModel]="displayName()"
+                  (ngModelChange)="displayName.set($event)"
+                  autocomplete="name"
+                  required
+                  maxlength="40"
+                />
+              </label>
+            }
+            <label
+              >Correo electr&#243;nico
+              <input
+                name="email"
+                [ngModel]="email()"
+                (ngModelChange)="email.set($event)"
+                type="email"
+                autocomplete="email"
+                required
+              />
+            </label>
+            <label
+              >Contrase&#241;a
+              <input
+                name="password"
+                [ngModel]="password()"
+                (ngModelChange)="password.set($event)"
+                type="password"
+                [attr.autocomplete]="isRegistering() ? 'new-password' : 'current-password'"
+                required
+                minlength="8"
+              />
+            </label>
+            <button class="button button-primary button-full" type="submit" [disabled]="busy()">
+              {{ busy() ? 'Cargando...' : isRegistering() ? 'Crear cuenta' : 'Login' }}
+            </button>
+          </form>
+          <div class="social-actions">
+            <button
+              class="button button-social"
+              type="button"
+              (click)="continueWith('google')"
+              [disabled]="busy()"
+            >
+              Google
+            </button>
+            <button
+              class="button button-social"
+              type="button"
+              (click)="continueWith('facebook')"
+              [disabled]="busy()"
+            >
+              Facebook
+            </button>
+          </div>
+          <button
+            class="text-button switch-auth"
+            type="button"
+            (click)="isRegistering.set(!isRegistering()); error.set('')"
+          >
+            {{ isRegistering() ? 'Login' : 'Crear cuenta' }}
+          </button>
+        </div>
+      </section>
+    } @else if (account()?.displayName === null) {
+      <section class="profile-layout">
+        <div class="paper profile-card">
+          <h1>Nombre o alias</h1>
+          <form (ngSubmit)="completeProfile()" class="form-stack">
+            <label
+              >Nombre o alias
+              <input
+                name="profileName"
+                [ngModel]="displayName()"
+                (ngModelChange)="displayName.set($event)"
+                maxlength="40"
+                autocomplete="name"
+                required
+              />
+            </label>
+            <button class="button button-primary button-full" type="submit">Guardar</button>
+          </form>
+        </div>
+      </section>
+    } @else if (view() === 'lobby' && activeLobby(); as lobby) {
+      <section class="lobby-screen">
+        <div class="lobby-title">
+          <span class="status-sticker">{{
+            lobby.party.phase === 'FINALIZED' ? 'Finalizada' : lobby.party.phase === 'LOBBY_OPEN' ? 'Sala abierta' : 'Ingreso cerrado'
+          }}</span>
+          <h1>{{ lobby.party.name }}</h1>
+          <p class="event-meta">
+            {{
+              lobby.party.startsAt
+                | date: (isAllDay(lobby.party.startsAt) ? 'EEEE d MMMM' : 'EEEE d MMMM · h:mm a')
+            }}
+            <span>·</span> {{ lobby.party.currencyCode }}
+          </p>
+        </div>
+        @if (lobby.party.phase === 'FINALIZED' || settlementMode() !== 'closed') {
+          @defer (on immediate) {
+            <app-party-settlement [partyId]="lobby.party.id" [accountId]="account()?.id ?? ''"
+              [startClosing]="settlementMode() === 'finalize'" (back)="settlementMode.set('closed')"
+              (finalized)="settlementClosed()" />
+          } @placeholder { <p role="status">Cargando liquidación…</p> }
+        } @else {
+          @if (partyNotice(); as notice) {
+            @let label = settlementNoticeLabel(notice, lobby);
+            <div class="settlement-notice" role="status" [class.expired]="notice.kind === 'expired'">
+              <span class="settlement-notice-stamp">{{ label.kind }}</span>
+              <strong>{{ label.actor }}</strong>
+              <strong class="settlement-notice-amount">{{ label.amount }}</strong>
+            </div>
+          }
+          <div class="settlement-entry">
+            @if (lobby.party.phase !== 'LOBBY_OPEN') {
+              <button class="button button-dark" type="button" (click)="settlementMode.set('view')">Liquidación @if (partyUnread()) { ({{ partyUnread() }}) }</button>
+            }
+            @if (isHost()) {
+              <button class="button button-dark" type="button" (click)="settlementMode.set('finalize')">Finalizar Salida</button>
+            }
+          </div>
+        @if (lobby.party.phase === 'LOBBY_OPEN') {
+          <section class="invite-paper paper">
+            <app-qr-code [value]="qrValue()" />
+            <div class="code-label">C&#211;DIGO DE SALA</div>
+            <div class="room-code">{{ lobby.party.roomCode }}</div>
+            <button class="button button-primary" type="button" (click)="shareInvitation()">
+              Compartir
+            </button>
+          </section>
+          <section class="roster-paper paper">
+            <div class="section-heading">
+              <h2>Participantes</h2>
+              <span class="count-sticker">{{ lobby.participantCount }}</span>
+            </div>
+            <div class="participant-list">
+              @for (person of lobby.participants; track person.accountId; let index = $index) {
+                <div class="participant-row">
+                  <span class="avatar" [class]="'avatar avatar-' + (index % 5)">{{
+                    initials(person.displayName)
+                  }}</span>
+                  <span class="participant-name">{{ person.displayName }}</span>
+                  @if (person.accountId === lobby.party.ownerId) {
+                    <span class="host-label">Anfitri&#243;n</span>
+                  }
+                  @if (person.accountId === account()?.id) {
+                    <span class="you-label">T&#250;</span>
+                  }
+                </div>
+              }
+            </div>
+            @if (isHost() && lobby.party.phase === 'LOBBY_OPEN') {
+              <button
+                class="button button-dark button-full"
+                type="button"
+                (click)="closeEntry()"
+                [disabled]="busy()"
+              >
+                {{ busy() ? 'Cerrando...' : 'Cerrar ingreso' }}
+              </button>
+            }
+          </section>
+        } @else {
+          <app-party-weights [partyId]="lobby.party.id" />
+        }
+        }
+      </section>
+    } @else if (view() === 'profile') {
+      <section class="profile-layout">
+        <div class="paper profile-card">
+          <h1>Perfil</h1>
+          <div class="profile-detail">
+            <span>Nombre</span><strong>{{ account()?.displayName }}</strong>
+          </div>
+          <div class="profile-detail">
+            <span>Correo</span><strong>{{ account()?.email }}</strong>
+          </div>
+          <button class="button button-dark button-full" type="button" (click)="signOut()">
+            Cerrar sesi&#243;n
+          </button>
+        </div>
+        <ng-container *ngTemplateOutlet="closedHistory" />
+      </section>
+    } @else if (view() === 'create') {
+      <section class="create-screen">
+        <h1>Crear / Unirse</h1>
+        <form (ngSubmit)="createParty()" class="paper create-paper form-stack" novalidate>
+          <h2>Nueva salida</h2>
+          <label
+            >Nombre
+            <input
+              name="eventName"
+              [ngModel]="eventName()"
+              (ngModelChange)="eventName.set($event)"
+              placeholder="Viernes de bolos"
+              maxlength="80"
+              required
+            />
+            @if (formErrors()['name']) {
+              <small class="field-error">{{ formErrors()['name'] }}</small>
+            }
+          </label>
+          <label
+            >Fecha
+            <input
+              name="eventDate"
+              type="date"
+              [ngModel]="eventDate()"
+              (ngModelChange)="eventDate.set($event)"
+              required
+            />
+          </label>
+          <label
+            >Hora <span class="optional">OPCIONAL</span>
+            <input
+              name="eventTime"
+              type="time"
+              [ngModel]="eventTime()"
+              (ngModelChange)="eventTime.set($event)"
+            />
+          </label>
+          <button class="button button-primary button-full" type="submit" [disabled]="busy()">
+            {{ busy() ? 'Creando...' : 'Crear salida' }}
+          </button>
+        </form>
+        <form (ngSubmit)="joinRoom()" class="paper join-paper form-stack">
+          <h2>Unirse</h2>
+          <label
+            >C&#243;digo de sala
+            <input
+              name="roomCode"
+              [ngModel]="roomCode()"
+              (ngModelChange)="roomCode.set($event)"
+              inputmode="numeric"
+              autocomplete="one-time-code"
+              maxlength="6"
+              placeholder="000000"
+            />
+          </label>
+          <button class="button button-dark button-full" type="submit" [disabled]="busy()">
+            Unirme
+          </button>
+        </form>
+      </section>
+    } @else {
+      <section class="home-screen">
+        <div class="home-heading">
+          <h1>Inicio</h1>
+          <span class="sticker-mark" aria-hidden="true">✳</span>
+        </div>
+        <div class="home-actions">
+          <button class="quick-action quick-create" type="button" (click)="selectView('create')">
+            <span aria-hidden="true">＋</span> Crear salida
+          </button>
+          <button class="quick-action" type="button" (click)="selectView('create')">
+            Unirse con c&#243;digo
+          </button>
+        </div>
+        <section class="summary-strip" aria-label="Resumen de salidas">
+          <div class="summary-sticker">
+            <strong>{{ activePartyCount() }}</strong><span>Activas</span>
+          </div>
+          <div class="summary-sticker">
+            <strong>{{ dashboardParties().length }}</strong><span>Recientes</span>
+          </div>
+        </section>
+        <section class="activity-section">
+          <div class="section-heading">
+            <h2>Salidas</h2>
+            <button class="text-button" type="button" (click)="selectView('create')">
+              Ver todo
+            </button>
+          </div>
+          @if (dashboardLoading()) {
+            <div class="empty-note">Cargando...</div>
+          } @else if (activeParties().length === 0) {
+            <div class="empty-note paper">
+              <span>No hay salidas</span
+              ><button class="text-button" type="button" (click)="selectView('create')">
+                Crear salida
+              </button>
+            </div>
+          } @else {
+            <div class="party-list">
+              @for (party of activeParties(); track party.id) {
+                <button class="party-ticket" type="button" [routerLink]="['/party', party.id]">
+                  <span class="ticket-name">{{ party.name }}</span>
+                  <span class="ticket-meta"
+                    >{{ party.startsAt | date: 'd MMM' }} · {{ party.currencyCode }}</span
+                  >
+                  <span class="ticket-state">{{
+                    party.phase === 'LOBBY_OPEN' ? 'Activa' : 'Reciente'
+                  }}</span>
+                </button>
+              }
+            </div>
+            <div class="activity-note">
+              <span class="activity-dot"></span>
+              <div>
+                <strong>Actividad</strong
+                ><span
+                  >Salida creada: {{ activeParties()[0].name }} ·
+                  {{ activeParties()[0].createdAt | date: 'd MMM, h:mm a' }}</span
+                >
+              </div>
+            </div>
+          }
+        </section>
+        <ng-container *ngTemplateOutlet="closedHistory" />
+      </section>
+    }
+  </main>
+
+  <ng-template #closedHistory>
+    <section class="activity-section">
+      <h2>Historial</h2>
+      <div class="party-list">
+        @for (party of finalParties(); track party.id) {
+          <button class="party-ticket" type="button" [routerLink]="['/party', party.id]">
+            <span class="ticket-name">{{ party.name }}</span>
+            <span class="ticket-meta">{{ party.finalizedAt | date: 'd MMM yyyy' }} · {{ formatSettlementMoney(party.finalTotalCents ?? '0', party.currencyCode) }}</span>
+            <span class="ticket-state">Finalizada</span>
+          </button>
+        } @empty { <p>Sin salidas finalizadas</p> }
+      </div>
+    </section>
+  </ng-template>
+
+  @if (account() && account()?.displayName) {
+    <nav class="bottom-nav" aria-label="Navegaci&#243;n principal">
+      <button
+        type="button"
+        [class.is-active]="view() === 'home'"
+        [attr.aria-current]="view() === 'home' ? 'page' : null"
+        (click)="selectView('home')"
+      >
+        <span aria-hidden="true">⌂</span><small>Inicio</small>
+      </button>
+      <button
+        class="nav-create"
+        type="button"
+        [class.is-active]="view() === 'create'"
+        [attr.aria-current]="view() === 'create' ? 'page' : null"
+        (click)="selectView('create')"
+      >
+        <span aria-hidden="true">＋</span><small>Crear / Unirse</small>
+      </button>
+      <button
+        type="button"
+        [class.is-active]="view() === 'profile'"
+        [attr.aria-current]="view() === 'profile' ? 'page' : null"
+        (click)="selectView('profile')"
+      >
+        <span aria-hidden="true">●</span><small>Perfil</small>
+      </button>
+    </nav>
+  }
+</div>

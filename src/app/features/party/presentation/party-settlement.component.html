@@ -1,0 +1,413 @@
+@if (view(); as detail) {
+  <section class="settlement" aria-label="Liquidación">
+    @if (!readOnly()) {
+      <button type="button" (click)="back.emit()">Volver</button>
+    }
+    <header class="settlement-heading">
+      <h2>{{ readOnly() ? 'Finalizada' : 'Liquidación' }}</h2>
+      <dl class="metrics">
+        <div class="metric">
+          <dt>Total</dt>
+          <dd class="money">{{ money(detail.totalCents) }}</dd>
+        </div>
+        <div class="metric metric-receivable">
+          <dt>Por cobrar</dt>
+          <dd class="money">{{ money(detail.receivableCents) }}</dd>
+        </div>
+      </dl>
+    </header>
+    @if (!facade.connected()) {
+      <p role="status">Sin conexión</p>
+    }
+    @if (facade.latest(); as latest) {
+      <div class="notice-banner" role="status" [class.notice-expired]="latest.kind === 'expired'">
+        <span class="stamp stamp-small" [attr.data-state]="latest.kind">
+          {{ coverageStatus(latest.kind) }}
+        </span>
+        <div class="notice-description">
+          <strong>{{ name(latest.actorId) }}</strong>
+          <small>{{ scopeLabel(latest.scope) }}</small>
+        </div>
+        <strong class="money">{{ money(latest.cents) }}</strong>
+      </div>
+    }
+    <div class="actions">
+      <button type="button" (click)="share()">Compartir resumen</button>
+      <button
+        type="button"
+        [attr.aria-expanded]="noticesOpen()"
+        (click)="noticesOpen.set(!noticesOpen())"
+      >
+        Avisos ({{ unread() }})
+      </button>
+      @if (!readOnly() && detail.totalCents !== '0') {
+        <button type="button" [disabled]="disabled()" (click)="offering.set(!offering())">
+          Cubrir
+        </button>
+      }
+      @if (host() && !readOnly()) {
+        <button type="button" [disabled]="disabled()" (click)="closing.set(true)">
+          Finalizar Salida
+        </button>
+      }
+    </div>
+    @if (copied()) {
+      <p role="status">Copiado</p>
+    }
+    @if (selectable()) {
+      <textarea aria-label="Resumen de la Salida" readonly [value]="selectable()"></textarea>
+    }
+    @if (noticesOpen()) {
+      <section class="notices" aria-label="Avisos">
+        <header class="ticket-heading">
+          <h3>Avisos</h3>
+          <button type="button" class="compact-button" (click)="noticesOpen.set(false)">
+            Ocultar
+          </button>
+        </header>
+        <ul class="notice-rows">
+          @for (item of facade.notices(); track item.id) {
+            <li
+              class="notice-card"
+              [class.notice-unread]="!item.readAt"
+              [class.notice-latest]="facade.latest()?.id === item.id"
+            >
+              <div class="ledger-row">
+                <div class="notice-description">
+                  <strong>{{ name(item.actorId) }}</strong>
+                  <small>{{ scopeLabel(item.scope) }}</small>
+                </div>
+                <strong class="money">{{ money(item.cents) }}</strong>
+              </div>
+              <div class="notice-footer">
+                <span class="stamp stamp-small" [attr.data-state]="item.kind">{{
+                  coverageStatus(item.kind)
+                }}</span>
+                @if (!item.readAt) {
+                  <button type="button" class="compact-button" (click)="facade.mark(item.id)">
+                    Marcar leído
+                  </button>
+                }
+              </div>
+            </li>
+          } @empty {
+            <li class="empty-row">Sin avisos</li>
+          }
+        </ul>
+      </section>
+    }
+    @if (closing() && host() && !readOnly()) {
+      <section class="ticket" aria-labelledby="final-title">
+        <h3 id="final-title">Cierre irreversible</h3>
+        <dl class="amount-pair">
+          <div>
+            <dt>Por cobrar</dt>
+            <dd class="money">{{ money(detail.receivableCents) }}</dd>
+          </div>
+          <div>
+            <dt>Ofertas que caducan</dt>
+            <dd class="money">{{ pendingCount() }}</dd>
+          </div>
+        </dl>
+        <div class="actions">
+          <button type="button" (click)="closing.set(false)">Cancelar</button>
+          <button type="button" [disabled]="disabled()" (click)="close()">Confirmar cierre</button>
+        </div>
+      </section>
+    }
+    @if (offering() && !readOnly()) {
+      <section class="ticket" aria-label="Oferta de cobertura">
+        <h3>Oferta de cobertura</h3>
+        <label
+          >Alcance
+          <select [ngModel]="scope()" (ngModelChange)="scope.set($event); target.set('')">
+            <option value="person">Participante</option>
+            <option value="pair">Grupo</option>
+            <option value="bill">Cuenta</option>
+            <option value="party">Salida entera</option>
+          </select>
+        </label>
+        @if (scope() !== 'party') {
+          <label
+            >Destino
+            <select [ngModel]="target()" (ngModelChange)="target.set($event)">
+              <option value="">Elegir</option>
+              @for (item of options(); track item.value) {
+                <option [value]="item.value">{{ item.label }}</option>
+              }
+            </select>
+          </label>
+        }
+        <ul class="ledger-list">
+          @for (line of quote(); track line.billId + line.beneficiaryId) {
+            <li class="ledger-row">
+              <div class="ledger-description">
+                <strong>{{ name(line.beneficiaryId) }}</strong>
+                <small>{{ billName(line.billId) }}</small>
+              </div>
+              <strong class="money">{{ money(line.cents) }}</strong>
+            </li>
+          }
+        </ul>
+        <dl class="amount-pair">
+          <div>
+            <dt>Adicional</dt>
+            <dd class="money">{{ totalQuote() }}</dd>
+          </div>
+          <div>
+            <dt>Nuevo importe</dt>
+            <dd class="money outstanding">{{ newQuote() }}</dd>
+          </div>
+        </dl>
+        <button type="button" [disabled]="disabled() || !quote().length" (click)="offer()">
+          Confirmar oferta
+        </button>
+      </section>
+    }
+    @for (person of detail.participants; track person.accountId) {
+      <article class="ticket participant-ticket">
+        <header class="ticket-heading">
+          <h3>{{ person.displayName }}</h3>
+          <span
+            class="stamp"
+            [class.stamp-host]="person.accountId === detail.party.ownerId"
+            [attr.data-state]="person.assignedCents === '0' ? 'covered' : person.paymentStatus"
+          >
+            {{ paymentLabel(person) }}
+          </span>
+        </header>
+        <dl class="amount-pair">
+          <div>
+            <dt>Importe</dt>
+            <dd class="money">{{ money(person.assignedCents) }}</dd>
+          </div>
+          <div>
+            <dt>Saldo pendiente</dt>
+            <dd class="money outstanding" [class.zero-balance]="person.dueCents === '0'">
+              {{ money(person.dueCents) }}
+            </dd>
+          </div>
+        </dl>
+        @for (coverage of activeCoverages(); track coverage.id) {
+          @for (line of coverage.lines; track line.billId + line.beneficiaryId) {
+            @if (!line.invalidated && line.beneficiaryId === person.accountId) {
+              <div class="ledger-row coverage-relation">
+                <div class="ledger-description">
+                  <span class="stamp stamp-small" data-state="covered"
+                    >Cubierto por {{ name(coverage.payerId) }}</span
+                  >
+                  <small>{{ billName(line.billId) }}</small>
+                </div>
+                <strong class="money">{{ money(line.cents) }}</strong>
+              </div>
+            }
+            @if (!line.invalidated && coverage.payerId === person.accountId) {
+              <div class="ledger-row coverage-relation">
+                <div class="ledger-description">
+                  <strong>Cubre a {{ name(line.beneficiaryId) }}</strong>
+                  <small>{{ billName(line.billId) }}</small>
+                </div>
+                <strong class="money">{{ money(line.cents) }}</strong>
+              </div>
+            }
+          }
+        }
+        @if (
+          !readOnly() && person.accountId !== detail.party.ownerId && person.assignedCents !== '0'
+        ) {
+          <div class="actions">
+            @if (person.accountId === accountId() && person.paymentStatus === 'pending') {
+              <button
+                type="button"
+                [disabled]="disabled()"
+                (click)="
+                  facade.act({ kind: 'payment', accountId: person.accountId, action: 'report' })
+                "
+              >
+                Ya pagué
+              </button>
+            }
+            @if (host() && person.paymentStatus === 'reported') {
+              <button
+                type="button"
+                [disabled]="disabled()"
+                (click)="
+                  facade.act({ kind: 'payment', accountId: person.accountId, action: 'confirm' })
+                "
+              >
+                Confirmar pago
+              </button>
+            }
+            @if (host() && person.paymentStatus !== 'pending') {
+              <button
+                type="button"
+                [disabled]="disabled()"
+                (click)="
+                  facade.act({ kind: 'payment', accountId: person.accountId, action: 'reset' })
+                "
+              >
+                Volver a pendiente
+              </button>
+            }
+          </div>
+        }
+      </article>
+    }
+    @if (detail.paymentHistory?.length) {
+      <details class="ledger-panel">
+        <summary>Historial de pagos</summary>
+        <ul class="ledger-list history-list">
+          @for (payment of detail.paymentHistory; track $index) {
+            <li class="ledger-row">
+              <div class="ledger-description">
+                <strong>{{ name(payment.accountId) }}</strong>
+                <span class="stamp stamp-small" [attr.data-state]="payment.status">{{
+                  payment.status === 'paid'
+                    ? 'Pagado'
+                    : payment.status === 'reported'
+                      ? 'Pendiente de confirmar'
+                      : 'Pendiente'
+                }}</span>
+                @if (payment.reason === 'bill_changed') {
+                  <small>Cuota modificada</small>
+                }
+              </div>
+              <strong class="money">{{ money(payment.amountCents) }}</strong>
+            </li>
+          }
+        </ul>
+      </details>
+    }
+    <details class="ledger-panel">
+      <summary>Cuentas</summary>
+      <div class="bill-summary-list">
+        @for (bill of detail.bills; track bill.id) {
+          <article class="ticket bill-summary">
+            <header class="ticket-heading bill-summary-heading">
+              <h3>{{ bill.title }}</h3>
+              <strong class="money">{{ money(bill.totalCents) }}</strong>
+            </header>
+            <ul class="ledger-list">
+              @for (person of detail.participants; track person.accountId) {
+                <li class="ledger-row">
+                  <span>{{ person.displayName }}</span>
+                  <strong class="money">{{
+                    money(bill.allocations[person.accountId] ?? '0')
+                  }}</strong>
+                </li>
+              }
+            </ul>
+          </article>
+        } @empty {
+          <p class="empty-row">Sin cuentas</p>
+        }
+      </div>
+    </details>
+    @if (!readOnly()) {
+      @for (c of detail.coverages; track c.id) {
+        @if (c.status === 'pending' && (host() || isBeneficiary(c) || accountId() === c.payerId)) {
+          <article class="ticket coverage-ticket">
+            <header class="ticket-heading">
+              <div class="ledger-description">
+                <h3>{{ name(c.payerId) }}</h3>
+                <small>{{ scopeLabel(c.scope) }}</small>
+              </div>
+              <span class="stamp" data-state="pending">Pendiente</span>
+            </header>
+            @if (missing(c); as missingNames) {
+              <p class="coverage-missing">Falta {{ missingNames }}</p>
+            }
+            <ul class="ledger-list">
+              @for (line of c.lines; track line.billId + line.beneficiaryId) {
+                <li class="ledger-row">
+                  <div class="ledger-description">
+                    <strong>{{ name(line.beneficiaryId) }}</strong>
+                    <small>{{ billName(line.billId) }}</small>
+                  </div>
+                  <strong class="money">{{ money(line.cents) }}</strong>
+                </li>
+              }
+            </ul>
+            <div class="ledger-row coverage-total">
+              <strong>Total a cubrir</strong>
+              <strong class="money">{{ coverageTotal(c.lines) }}</strong>
+            </div>
+            <div class="actions">
+              @if (accountId() === c.payerId) {
+                <button
+                  type="button"
+                  [disabled]="disabled()"
+                  (click)="
+                    facade.act({
+                      kind: 'decision',
+                      coverageId: c.id,
+                      action: 'cancel',
+                      asHost: false,
+                    })
+                  "
+                >
+                  Cancelar oferta
+                </button>
+              } @else {
+                @if (isBeneficiary(c) && !c.approvals.includes(accountId())) {
+                  <button
+                    type="button"
+                    [disabled]="disabled()"
+                    (click)="
+                      facade.act({
+                        kind: 'decision',
+                        coverageId: c.id,
+                        action: 'accept',
+                        asHost: false,
+                      })
+                    "
+                  >
+                    Aceptar
+                  </button>
+                }
+                @if (host()) {
+                  <button
+                    type="button"
+                    [disabled]="disabled()"
+                    (click)="
+                      facade.act({
+                        kind: 'decision',
+                        coverageId: c.id,
+                        action: 'accept',
+                        asHost: true,
+                      })
+                    "
+                  >
+                    Aceptar por todos
+                  </button>
+                }
+                <button
+                  type="button"
+                  [disabled]="disabled()"
+                  (click)="
+                    facade.act({
+                      kind: 'decision',
+                      coverageId: c.id,
+                      action: 'reject',
+                      asHost: host(),
+                    })
+                  "
+                >
+                  Rechazar
+                </button>
+              }
+            </div>
+          </article>
+        }
+      }
+    }
+  </section>
+} @else if (!facade.error()) {
+  <p role="status">Cargando liquidación…</p>
+}
+@if (facade.error(); as error) {
+  <p role="alert">{{ error }}</p>
+  @if (facade.retryAvailable()) {
+    <button type="button" [disabled]="disabled()" (click)="facade.retry()">Reintentar</button>
+  }
+}

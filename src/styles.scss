@@ -1,0 +1,40 @@
+﻿:root {
+  color-scheme: light;
+  --ink: #26352b;
+  --green: #2b5a3d;
+  --lime: #c6e58f;
+  --lime-dark: #8fae65;
+  --muted: #788279;
+  --line: #e8ece6;
+  --paper: #fff;
+  font-family:
+    system-ui,
+    -apple-system,
+    'Segoe UI',
+    sans-serif;
+  background: #f8faf6;
+  color: var(--ink);
+}
+* {
+  box-sizing: border-box;
+}
+body {
+  margin: 0;
+  min-width: 320px;
+  min-height: 100vh;
+  background: radial-gradient(ellipse at 5% 0%, #f0f5e9 0, transparent 36%), #f8faf6;
+}
+button,
+input,
+select,
+textarea {
+  font: inherit;
+}
+button:focus-visible,
+a:focus-visible,
+input:focus-visible,
+select:focus-visible,
+textarea:focus-visible {
+  outline: 3px solid rgba(120, 154, 84, 0.55);
+  outline-offset: 2px;
+}

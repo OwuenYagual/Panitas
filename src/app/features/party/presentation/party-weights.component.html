@@ -1,0 +1,284 @@
+﻿@if (facade.baseSnapshot()?.configuration?.confirmedAt) {
+  <p role="status">{{ facade.success() }}</p>
+  <app-party-bills [partyId]="partyId()" />
+} @else {
+  <section class="weights-screen" aria-labelledby="weights-heading" (keydown.escape)="cancel()">
+    <div class="weights-heading">
+      <div>
+        <span class="eyebrow">REPARTO</span>
+        <h2 id="weights-heading">Configurar pesos</h2>
+      </div>
+      @if (facade.baseSnapshot(); as snapshot) {
+        <span class="people-count" aria-label="Participantes">{{
+          snapshot.participants.length
+        }}</span>
+      }
+    </div>
+    <p class="live-message sr-only" aria-live="polite" aria-atomic="true">
+      {{ facade.announcement() }}
+    </p>
+    @if (facade.connection() !== 'connected') {
+      <p class="connection" role="status">
+        {{ facade.connection() === 'offline' ? 'Sin conexión' : 'Reconectando…' }}
+      </p>
+    }
+    @if (facade.error()) {
+      <div class="notice error" role="alert">
+        {{ facade.error() }}
+        @if (facade.status() === 'failed' || facade.status() === 'conflict') {
+          <button type="button" data-action="reload" (click)="facade.reload()">
+            {{ facade.status() === 'conflict' ? 'Cargar reparto' : 'Reintentar' }}
+          </button>
+        }
+      </div>
+    }
+    @if (facade.success()) {
+      <p class="notice success" role="status">{{ facade.success() }}</p>
+    }
+    @if (facade.status() === 'loading') {
+      <p role="status">Cargando reparto…</p>
+    }
+    @if (facade.baseSnapshot()) {
+      @if (facade.joinSourceAccountId()) {
+        <div class="join-prompt" role="status">
+          <span>Elige compañero</span><button type="button" (click)="cancel()">Cancelar</button>
+        </div>
+      }
+      <div class="weight-list" cdkDropListGroup [attr.aria-busy]="facade.status() === 'submitting'">
+        @for (row of rows(); track row.key; let index = $index) {
+          @if (row.block.kind === 'single') {
+            <div
+              cdkDropList
+              [cdkDropListData]="row"
+              [cdkDropListSortingDisabled]="true"
+              [cdkDropListEnterPredicate]="enterPredicate"
+              [cdkDropListDisabled]="!facade.canEdit()"
+              (cdkDropListDropped)="drop($event)"
+              class="single-drop"
+            >
+              <div
+                class="weight-row"
+                cdkDrag
+                [cdkDragData]="row.block.accountId"
+                [cdkDragDisabled]="
+                  !facade.canEdit() || singleCount() < 2 || !!facade.joinSourceAccountId()
+                "
+                [attr.data-block-key]="row.key"
+                tabindex="-1"
+              >
+                <div class="person" [attr.data-person-id]="row.people[0].accountId">
+                  <span
+                    class="avatar"
+                    [class.rose]="index % 3 === 1"
+                    [class.blue]="index % 3 === 2"
+                  >
+                    @if (row.people[0].avatarUrl; as avatar) {
+                      <img [src]="avatar" alt="" />
+                    } @else {
+                      {{ initials(row.people[0].displayName) }}
+                    }
+                  </span>
+                  <span class="person-name">{{ row.people[0].displayName }}</span>
+                </div>
+                <div class="weight-controls" [attr.aria-label]="'Peso de ' + names(row)">
+                  @if (facade.isHost()) {
+                    <button
+                      class="weight-button"
+                      type="button"
+                      data-action="decrease"
+                      [attr.aria-label]="'Disminuir peso de ' + names(row)"
+                      [disabled]="!facade.canEdit() || row.block.weight === 1"
+                      (click)="facade.adjust(row.key, -1)"
+                    >
+                      −
+                    </button>
+                  }
+                  <strong class="weight" data-weight>{{ row.block.weight }}x</strong>
+                  @if (facade.isHost()) {
+                    <button
+                      class="weight-button"
+                      type="button"
+                      data-action="increase"
+                      [attr.aria-label]="'Aumentar peso de ' + names(row)"
+                      [disabled]="!facade.canEdit() || row.block.weight === limit"
+                      (click)="facade.adjust(row.key, 1)"
+                    >
+                      +
+                    </button>
+                  }
+                </div>
+                @if (row.block.weight === limit) {
+                  <small class="limit-label">Límite de peso</small>
+                }
+                @if (facade.isHost()) {
+                  <div class="row-actions">
+                    @if (facade.joinSourceAccountId(); as source) {
+                      @if (source !== row.block.accountId) {
+                        <button
+                          type="button"
+                          data-action="choose"
+                          [disabled]="!facade.canEdit()"
+                          (click)="choose(row.block.accountId)"
+                          [attr.aria-label]="'Unir con ' + names(row)"
+                        >
+                          Elegir
+                        </button>
+                      } @else {
+                        <span class="selected-label">Seleccionado</span>
+                      }
+                    } @else {
+                      <button
+                        type="button"
+                        data-action="join"
+                        [disabled]="!facade.canEdit() || singleCount() < 2"
+                        [attr.aria-label]="'Unir a ' + names(row)"
+                        (click)="facade.startJoin(row.block.accountId)"
+                      >
+                        Unir
+                      </button>
+                      <button
+                        class="drag-handle"
+                        type="button"
+                        cdkDragHandle
+                        [disabled]="!facade.canEdit() || singleCount() < 2"
+                        [attr.aria-label]="'Arrastrar a ' + names(row)"
+                        tabindex="-1"
+                      >
+                        ⠿
+                      </button>
+                    }
+                  </div>
+                }
+              </div>
+            </div>
+          } @else {
+            <div
+              class="weight-row pair-row"
+              data-pair
+              [attr.data-block-key]="row.key"
+              tabindex="-1"
+            >
+              <span class="tape" aria-hidden="true"></span>
+              <div class="pair-group">
+                <strong>Peso grupo</strong>
+                <div
+                  class="weight-controls"
+                  role="group"
+                  [attr.aria-label]="'Peso grupo de ' + names(row)"
+                >
+                  @if (facade.isHost()) {
+                    <button
+                      class="weight-button"
+                      type="button"
+                      data-action="decrease"
+                      [attr.aria-label]="'Disminuir peso grupo de ' + names(row)"
+                      [disabled]="!facade.canEdit() || row.block.weight === 1"
+                      (click)="facade.adjust(row.key, -1)"
+                    >
+                      −
+                    </button>
+                  }
+                  <strong class="weight" data-weight>{{ row.block.weight }}x</strong>
+                  @if (facade.isHost()) {
+                    <button
+                      class="weight-button"
+                      type="button"
+                      data-action="increase"
+                      [attr.aria-label]="'Aumentar peso grupo de ' + names(row)"
+                      [disabled]="!facade.canEdit() || row.block.weight === limit"
+                      (click)="facade.adjust(row.key, 1)"
+                    >
+                      +
+                    </button>
+                  }
+                </div>
+              </div>
+              <fieldset class="pair-people">
+                <legend>Reparto interno</legend>
+                @for (
+                  member of row.block.members;
+                  track member.accountId;
+                  let memberIndex = $index
+                ) {
+                  @let person = row.people[memberIndex];
+                  @let internalWeight = internalWeightOf(member);
+                  <div class="pair-member">
+                    <div class="person" [attr.data-person-id]="person.accountId">
+                      <span class="avatar" [class.rose]="memberIndex === 1">
+                        @if (person.avatarUrl; as avatar) {
+                          <img [src]="avatar" alt="" />
+                        } @else {
+                          {{ initials(person.displayName) }}
+                        }
+                      </span>
+                      <span class="person-name">{{ person.displayName }}</span>
+                    </div>
+                    <div
+                      class="weight-controls"
+                      role="group"
+                      [attr.aria-label]="'Reparto interno de ' + person.displayName"
+                    >
+                      @if (facade.isHost()) {
+                        <button
+                          class="weight-button"
+                          type="button"
+                          data-action="decrease-internal"
+                          [attr.aria-label]="'Disminuir peso interno de ' + person.displayName"
+                          [disabled]="!facade.canEdit() || internalWeight === 1"
+                          (click)="facade.adjustMember(row.key, member.accountId, -1)"
+                        >
+                          −
+                        </button>
+                      }
+                      <strong class="weight" data-internal-weight>{{ internalWeight }}x</strong>
+                      @if (facade.isHost()) {
+                        <button
+                          class="weight-button"
+                          type="button"
+                          data-action="increase-internal"
+                          [attr.aria-label]="'Aumentar peso interno de ' + person.displayName"
+                          [disabled]="!facade.canEdit() || internalWeight === limit"
+                          (click)="facade.adjustMember(row.key, member.accountId, 1)"
+                        >
+                          +
+                        </button>
+                      }
+                    </div>
+                  </div>
+                }
+              </fieldset>
+              @if (row.block.weight === limit) {
+                <small class="limit-label">Límite de peso</small>
+              }
+              @if (facade.isHost()) {
+                <div class="row-actions">
+                  <button
+                    type="button"
+                    data-action="separate"
+                    [disabled]="!facade.canEdit()"
+                    [attr.aria-label]="'Separar a ' + names(row)"
+                    (click)="separate(row)"
+                  >
+                    Separar
+                  </button>
+                </div>
+              }
+            </div>
+          }
+        }
+      </div>
+      @if (facade.isHost()) {
+        <button
+          class="confirm-button"
+          type="button"
+          data-action="confirm"
+          [disabled]="!facade.canConfirm()"
+          (click)="facade.confirm()"
+        >
+          {{ facade.status() === 'submitting' ? 'Confirmando…' : 'Confirmar reparto'
+          }}<span aria-hidden="true">↗</span>
+        </button>
+      }
+    }
+  </section>
+}

@@ -1,0 +1,277 @@
+@if (facade.snapshot(); as snapshot) {
+  <section class="bill-area">
+    <header class="bill-head">
+      <strong>{{ snapshot.currencyCode }} · {{ (totalCents() / 100).toFixed(2) }}</strong
+      ><button
+        type="button"
+        aria-label="Notificaciones"
+        [attr.aria-expanded]="facade.noticesOpen()"
+        (click)="facade.toggleNotices()"
+      >
+        ♧ <span class="badge">{{ snapshot.unreadCount }}</span>
+      </button>
+    </header>
+    @if (facade.impact(); as impact) {
+      <section aria-label="Impacto en la liquidación">
+        <h3>Impacto en la liquidación</h3>
+        <p>
+          Coberturas afectadas {{ impact.invalidatedCoverages.length }} · Ofertas que caducan
+          {{ impact.expiredOffers.length }}
+        </p>
+        @for (transfer of impact.affectedTransfers ?? []; track $index) {
+          <p>
+            {{ facade.participantName(transfer.payerId) }} cubre a
+            {{ facade.participantName(transfer.beneficiaryId) }} · Cuota retirada
+          </p>
+        }
+        @for (payment of impact.resetPayments; track payment.accountId) {
+          @for (person of snapshot.participants; track person.accountId) {
+            @if (person.accountId === payment.accountId) {
+              <p>{{ person.displayName }} · El pago vuelve a pendiente</p>
+            }
+          }
+        }
+        <button type="button" (click)="facade.cancelImpact()">Cancelar</button>
+        <button type="button" [disabled]="facade.busy()" (click)="confirmImpact()">
+          Confirmar cambios
+        </button>
+      </section>
+    }
+    @if (facade.isHost()) {
+      <button type="button" [disabled]="locked()" (click)="toggleCreateForm()">
+        ＋ Agregar cuenta
+      </button>
+      @if (formOpen()) {
+        <form (ngSubmit)="facade.editing() ? saveEdit() : save()">
+          <fieldset class="bill-fields" [disabled]="locked()">
+            <label
+              >Título<input
+                name="title"
+                maxlength="40"
+                [ngModel]="title()"
+                (ngModelChange)="title.set($event)" /></label
+            ><label
+              >Categoría<select
+                name="category"
+                [ngModel]="category()"
+                (ngModelChange)="category.set($event)"
+              >
+                <option value="restaurant">Restaurante</option>
+                <option value="arcade">Arcade</option>
+                <option value="transport">Transporte</option>
+                <option value="drinks">Bebidas</option>
+                <option value="other">Otros</option>
+              </select></label
+            ><label
+              >Monto<input
+                name="amount"
+                inputmode="decimal"
+                [ngModel]="amount()"
+                (ngModelChange)="amount.set($event)" /></label
+            ><label
+              >Cargo<select
+                name="chargeKind"
+                [ngModel]="chargeKind()"
+                (ngModelChange)="chargeKind.set($event)"
+              >
+                <option value="none">Sin cargo</option>
+                <option value="tip">Propina</option>
+                <option value="tax">Impuesto</option>
+              </select></label
+            >
+            @if (chargeKind() !== 'none') {
+              <label
+                >Tipo<select
+                  name="chargeMode"
+                  [ngModel]="chargeMode()"
+                  (ngModelChange)="chargeMode.set($event)"
+                >
+                  <option value="percent">Porcentaje</option>
+                  <option value="fixed">Monto fijo</option>
+                </select></label
+              ><label
+                >Cargo<input
+                  name="chargeValue"
+                  [ngModel]="chargeValue()"
+                  (ngModelChange)="chargeValue.set($event)"
+              /></label>
+            }
+
+            <fieldset class="bill-participants">
+              <legend>Participantes de la cuenta</legend>
+              <label class="participant-switch">
+                <input
+                  type="checkbox"
+                  role="switch"
+                  [checked]="includedParticipantIds() !== null"
+                  (change)="customizeParticipants($any($event.target).checked)"
+                />
+                <span>Personalizar participantes</span>
+              </label>
+              @if (includedParticipantIds(); as selected) {
+                <ul class="participant-checklist">
+                  @for (person of snapshot.participants; track person.accountId) {
+                    <li>
+                      <label>
+                        <input
+                          type="checkbox"
+                          [checked]="selected.includes(person.accountId)"
+                          (change)="setParticipant(person.accountId, $any($event.target).checked)"
+                        />
+                        <span class="balance-avatar" aria-hidden="true">{{
+                          person.displayName.trim().charAt(0).toUpperCase()
+                        }}</span>
+                        <span>{{ person.displayName }}</span>
+                      </label>
+                    </li>
+                  }
+                </ul>
+                @if (selected.length === 0) {
+                  <p class="participant-error" role="alert">Selecciona al menos una persona.</p>
+                }
+              }
+            </fieldset>
+            <p>Total {{ preview }}</p>
+            <button type="submit" [disabled]="locked() || includedParticipantIds()?.length === 0">
+              Guardar
+            </button>
+          </fieldset>
+          @if (facade.editing()) {
+            <button type="button" [disabled]="locked()" (click)="cancelEdit()">
+              Cancelar edición
+            </button>
+          }
+        </form>
+      }
+    }
+    @if (facade.noticesOpen()) {
+      <section class="notice-list" aria-label="Notificaciones">
+        <header class="notice-heading">
+          <h2>Notificaciones</h2>
+          <button type="button" (click)="facade.toggleNotices()">Ocultar</button>
+        </header>
+        <ul class="notice-rows">
+          @for (n of snapshot.notices; track n.id) {
+            <li class="notice-row">
+              <div class="notice-main">
+                <div class="notice-description">
+                  <strong>{{ n.billTitle }}</strong>
+                  <small>
+                    {{
+                      n.changeKind === 'created'
+                        ? 'Cuenta nueva'
+                        : n.changeKind === 'updated'
+                          ? 'Cuenta editada'
+                          : 'Cuenta eliminada'
+                    }}
+                  </small>
+                </div>
+                <strong class="notice-amount money">
+                  {{ snapshot.currencyCode }} {{ (n.newShareCents / 100).toFixed(2) }}
+                </strong>
+              </div>
+              <div class="notice-meta">
+                <span>Total acumulado</span>
+                <span class="money"
+                  >{{ snapshot.currencyCode }} {{ (n.newBalanceCents / 100).toFixed(2) }}</span
+                >
+              </div>
+            </li>
+          } @empty {
+            <li class="notice-empty">Sin notificaciones</li>
+          }
+        </ul>
+      </section>
+    }
+    @if (facade.error()) {
+      <p role="alert">{{ facade.error() }}</p>
+    }
+
+    @if (snapshot.bills.length) {
+      <div class="ticket-grid">
+        @for (bill of snapshot.bills; track bill.id) {
+          <article class="ticket" [attr.data-tilt]="bill.id.slice(-1)">
+            <div class="ticket-paper">
+              <header class="ticket-header">
+                <h2>{{ bill.title }}</h2>
+                <span class="ticket-category">{{ categoryName(bill.category) }}</span>
+              </header>
+
+              <p class="ticket-total">
+                <span>Total</span>
+                <strong class="money"
+                  >{{ snapshot.currencyCode }} {{ (bill.totalCents / 100).toFixed(2) }}</strong
+                >
+              </p>
+
+              @if (bill.includedParticipantIds; as included) {
+                @if (included.length < snapshot.participants.length) {
+                  <span class="participant-sticker"
+                    >Solo {{ included.length }} de {{ snapshot.participants.length }}</span
+                  >
+                }
+              }
+              <details>
+                <summary>Detalle</summary>
+                <ul class="ticket-shares">
+                  @for (row of bill.allocations; track row.accountId) {
+                    <li>
+                      <span>
+                        {{ participantName(row.accountId) }}
+                        @if (
+                          bill.includedParticipantIds &&
+                          !bill.includedParticipantIds.includes(row.accountId)
+                        ) {
+                          <small class="excluded-participant">Sin participación</small>
+                        }
+                      </span>
+                      <span class="money">{{ (row.amountCents / 100).toFixed(2) }}</span>
+                    </li>
+                  }
+                </ul>
+              </details>
+
+              @if (facade.isHost()) {
+                <footer class="ticket-actions">
+                  <button type="button" [disabled]="locked()" (click)="editBill(bill.id)">
+                    Editar
+                  </button>
+                  <button type="button" [disabled]="locked()" (click)="deleteBill(bill.id)">
+                    Eliminar
+                  </button>
+                </footer>
+              }
+            </div>
+          </article>
+        }
+      </div>
+    } @else {
+      <p>Sin cuentas</p>
+    }
+
+    <section class="balances" aria-label="Balances">
+      <h2>Balances</h2>
+      <ul class="balance-list">
+        @for (row of snapshot.balances; track row.accountId) {
+          @let name = participantName(row.accountId);
+          <li class="balance-row">
+            <span class="balance-person">
+              <span class="balance-avatar" aria-hidden="true">{{
+                name.trim().charAt(0).toUpperCase()
+              }}</span>
+              <span>{{ name }}</span>
+            </span>
+            <strong class="money"
+              >{{ snapshot.currencyCode }} {{ (row.amountCents / 100).toFixed(2) }}</strong
+            >
+          </li>
+        }
+      </ul>
+    </section>
+    @if (facade.toast()) {
+      <aside role="status">
+        {{ facade.toast() }}<button (click)="facade.dismissToast()">Cerrar</button>
+      </aside>
+    }
+  </section>
+}
